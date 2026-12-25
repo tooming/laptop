@@ -1,0 +1,39 @@
+#!/bin/sh
+# Joins an Ubuntu laptop to the family Tailscale network, so it can be helped from afar.
+#   wget -qO- https://tooming.github.io/laptop | sh
+# It holds no password or key: the laptop joins only after the network's owner signs in.
+# (The file is called index.html only so that the address above stays short.)
+
+main() {
+  set -eu
+  if [ "$(id -u)" -eq 0 ]; then echo "Run this as your normal user, without sudo."; exit 1; fi
+  if ! grep -q '^ID=ubuntu$' /etc/os-release 2>/dev/null; then echo "This is made for Ubuntu."; exit 1; fi
+  if command -v tailscale >/dev/null && tailscale ip -4 >/dev/null 2>&1; then
+    echo "This laptop is already on Tailscale: $(tailscale ip -4)"; exit 0
+  fi
+
+  while :; do
+    printf 'Name for this laptop (for example dad-laptop): '
+    read -r name </dev/tty || exit 1
+    case $name in
+      ''|-*|*-|*[!a-z0-9-]*) echo "Use only small letters, numbers and dashes." ;;
+      *) break ;;
+    esac
+  done
+
+  echo "Enter this laptop's password if asked. Nothing is shown while you type."
+  sudo apt-get update -q
+  sudo apt-get install -y -q curl
+  installer=$(mktemp)
+  curl -fsSL https://tailscale.com/install.sh -o "$installer"
+  sh "$installer"
+  rm -f "$installer"
+
+  echo
+  echo "Next: open the link below and sign in with the network owner's account."
+  sudo tailscale up --ssh --advertise-tags=tag:family-laptop --hostname="$name" </dev/tty
+  echo
+  echo "Done. $name is on Tailscale: $(tailscale ip -4)"
+}
+
+main
